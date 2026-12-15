@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "discovery-bank": {
+        "type": "local",
+        "command": ["python3", "bank_server.py"],
+        "enabled": true
+      }
+    }
+  }
+}
