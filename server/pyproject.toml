@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "discovery-bank"
+version = "0.1.0"
+description = "Local MCP server and deterministic scoring core for the Idea Discovery Factory"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "mcp>=1.2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+discovery-bank = "discovery_bank.server:main"
+
+[tool.setuptools]
+packages = ["discovery_bank"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
