@@ -181,6 +181,9 @@ Retry once it is back; the server itself is fine.
 The first `bank_cli.py` or MCP call after pulling adds the
 `discoveries.successor_of` column in place (idempotent, no data touched)
 and writes one `maintenance` row to the ledger. Nothing to run by hand.
+Rows archived before the upgrade keep `successor_of` NULL — the column
+did not exist when they were archived; only rows submitted after the
+upgrade are linked to their parents.
 
 ## How to get the most out of me
 
@@ -238,7 +241,7 @@ transform on its business model and resubmit the variant.
 **Audit my token economy**
 
 ```text
-Show the token ledger grouped by phase and tell me where this run
+Show me the token ledger grouped by phase and tell me where this run
 burned tokens without results.
 ```
 
