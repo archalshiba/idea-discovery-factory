@@ -173,6 +173,10 @@ processes and keep the old import until restarted.
 process started when your runtime did. Restart it (`opencode reload`)
 after changing code.
 
+**A tool call fails with `Unknown tool ...` right after `opencode
+reload`.** The tool catalog takes a moment to repopulate after a reload.
+Retry once it is back; the server itself is fine.
+
 **After upgrading to the successor-row fix, old banks migrate themselves.**
 The first `bank_cli.py` or MCP call after pulling adds the
 `discoveries.successor_of` column in place (idempotent, no data touched)
@@ -290,7 +294,7 @@ idea-discovery-factory/
 ├── bank/schema.sql       # canonical five-table schema
 ├── server/discovery_bank/# the deterministic core
 ├── server/tests/         # 67 tests (CI-enforced)
-└── docs/                 # architecture, constitution, roadmap
+└── docs/                 # architecture, constitution, rubric, roadmap
 ```
 
 ## License
