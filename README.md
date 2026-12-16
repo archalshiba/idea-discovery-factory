@@ -43,7 +43,7 @@ Ask any chatbot for startup ideas and you'll get ten generic ones in ten
 seconds. They all share three failures:
 
 1. **No evidence.** The pain was never counted; it just sounded clever.
-2. **No memory.** Ask again tomorrow, get near-copies of the same list.
+2. **No memory.** Ask again tomorrow, get near-dopies of the same list.
 3. **No standards.** The model "scores" ideas by vibe, and nothing stops a
    duplicate or a cliché from winning.
 
@@ -73,7 +73,7 @@ machine gates that enthusiasm cannot negotiate with.
      v
  [6] VERDICT -----.----> banked  --> the Discovery Bank (run complete)
                    |----> needs_evidence --> back to [1] for this cluster
-                   |----> transform --> surgical successor, core salvaged
+                   |----> transform --> surgical successor (own row, linked), core salvaged
                    '----> rejected --> the graveyard, with a written autopsy
      |
      v
@@ -156,8 +156,27 @@ Optional sanity check on your machine:
 
 ```bash
 pip install -e "./server[dev]"
-pytest server/tests -q     # 54 tests
+pytest server/tests -q     # 67 tests
 ```
+
+## Troubleshooting
+
+**Every MCP tool call fails with `module 'jsonschema' has no attribute
+'ValidationError'`.** A broken `jsonschema` install (typically a directory
+of dead symlinks into a deleted `uv` cache) loads as an empty namespace
+package. Fix: remove the broken `jsonschema` directory from your
+site-packages, then `pip install --force-reinstall jsonschema==4.26.0`,
+then restart the runtime (`opencode reload`) - MCP servers are long-lived
+processes and keep the old import until restarted.
+
+**Tool changes don't show up after pulling.** Same cause: the MCP server
+process started when your runtime did. Restart it (`opencode reload`)
+after changing code.
+
+**After upgrading to the successor-row fix, old banks migrate themselves.**
+The first `bank_cli.py` or MCP call after pulling adds the
+`discoveries.successor_of` column in place (idempotent, no data touched)
+and writes one `maintenance` row to the ledger. Nothing to run by hand.
 
 ## How to get the most out of me
 
@@ -254,9 +273,10 @@ Three habits that multiply my value:
 ## For engineers and contributors
 
 - **Deterministic core**: `server/discovery_bank/` — no LLM calls, no
-   network, no randomness; 54 tests, CI on Python 3.10 and 3.12.
+   network, no randomness; 67 tests, CI on Python 3.10 and 3.12.
 - **The blueprint**: `docs/ARCHITECTURE.md` (14 agents, 10 workstations,
   6 paths), `docs/CONSTITUTION.md` (the binding law, 13 articles),
+  `docs/scoring-rubric.md` (anchored bands for every judged input),
   `docs/ROADMAP.md` (what's next).
 - **Contribution rules**: `AGENTS.md` — read it before your first commit.
 
@@ -266,10 +286,10 @@ idea-discovery-factory/
 ├── AGENTS.md             # rules for coding agents in this repo
 ├── opencode.json         # MCP registration for opencode CLI
 ├── bank_server.py        # MCP server launcher (stdio)
-├── bank_cli.py           # snapshot + token-ledger CLI
+├── bank_cli.py           # bank state, cluster care, snapshots, ledger
 ├── bank/schema.sql       # canonical five-table schema
 ├── server/discovery_bank/# the deterministic core
-├── server/tests/         # 54 tests (CI-enforced)
+├── server/tests/         # 67 tests (CI-enforced)
 └── docs/                 # architecture, constitution, roadmap
 ```
 

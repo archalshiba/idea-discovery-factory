@@ -50,8 +50,13 @@ curve).
    attack your own candidate: is the evidence really about this pain? Is
    the novelty honestly N4+? Would the Sceptic bank this? Then call
    `check_duplicate_idea`.
-4. **Score (W7).** Call `score_candidate` and read the verdict. The tool
-   computes everything; you argue, it decides.
+4. **Score (W7).** Before calling `score_candidate`, commit to your
+   numbers in the open: state the inputs (cluster id, sightings, source
+   count, snapshot date) and quote the anchor band you chose for impact,
+   feasibility and novelty from `docs/scoring-rubric.md`, one line of
+   justification each. Pass the same declaration as `scoring_rationale`.
+   Then call `score_candidate` and read the verdict. The tool computes
+   everything; you argue, it decides.
 5. **Obey the verdict's next_action exactly:**
    - `banked`: stop the run, report the discovery.
    - `needs_evidence`: mine more sightings for the same cluster with
@@ -59,23 +64,28 @@ curve).
      pending row's id.
    - `transform`: surgically replace only the failing dimension (novelty ->
      mechanism; total -> business_model), keep audience and core insight,
-     submit the variant via `score_candidate`, then archive the parent with
-     `archive_rejection` and `salvaged_core`.
+     submit the variant via `score_candidate` with `successor_of` set to the
+     pending parent's id (the successor is a new, independent row, exempt
+     from the duplicate screen against its parent only), then archive the
+     parent with `archive_rejection` and `salvaged_core`.
    - `blocked_duplicate`: merge with the colliding discovery or clearly
      differentiate; never resubmit as-is.
    - `blocked_path_balance`: forge the next candidate from a different path.
    - `rejected`: write the autopsy lesson into the graveyard row (via
      `archive_rejection` if not auto-archived) and move to the next
      candidate.
-6. **Close (W10).** Every run ends with a token report:
-   `python3 bank_cli.py ledger --by phase`. Report tokens spent and the
-   outcome (one banked discovery, or what the graveyard learned).
+6. **Close (W10).** Every run ends with the bank state and a token report:
+   `python3 bank_cli.py state` and `python3 bank_cli.py ledger --by phase`.
+   Report tokens spent and the outcome (one banked discovery, or what the
+   graveyard learned).
 
 ## Hard rules
 
 - One banked discovery per run; stop when it is banked.
 - No candidate without a pain cluster that has recorded evidence.
 - Never round, estimate or argue with a gate result; the numbers are law.
-- Never write SQL, never edit `bank/discovery_bank.db` by hand.
+- Never write SQL, never edit `bank/discovery_bank.db` by hand. Bank state
+  and cluster maintenance go through `bank_cli.py` (`state`,
+  `cluster delete`, `cluster retire`), never through raw queries.
 - Everything you do through the tools is ledgered; behave accordingly.
 - The repository and the bank are English only.

@@ -41,7 +41,7 @@ The MCP boundary is the constitution's enforcement line (article 2).
 | W6 | Evidence Quantification | Pain Miner | Cluster + sources | Frequency >= 50 or honest gap | `record_evidence` |
 | W7 | Scoring Desk | Forge Master, Sceptic | Clean candidate | Machine verdict + next action | `score_candidate` |
 | W8 | Independent Validation | (machine only) | Raw scores | Agreement or abort | inside `score_candidate` |
-| W9 | Verdict and Surgery | Surgeon | Verdict | Bank / pending / graveyard / successor | `score_candidate`, `archive_rejection` |
+| W9 | Verdict and Surgery | Surgeon | Verdict | Bank / pending / graveyard / successor (independent row via `successor_of`) | `score_candidate`, `archive_rejection` |
 | W10 | Graveyard and Ledger | Archivist | Run remains | Autopsies + token report | `archive_rejection`, `bank_cli.py ledger` |
 
 ## The 14 agents
@@ -77,7 +77,7 @@ called.
 | `diversity.py` | Duplicate + path-balance rules | similarity 0.60; 3 shared fields; 40% cap |
 | `validator.py` | Independent recompute before any write | must agree, else abort |
 | `db.py` | Five-table SQLite layer | canonical `bank/schema.sql` |
-| `tools.py` | The four gate tools + snapshot/ledger utilities | MCP surface stays at four tools |
+| `tools.py` | The four gate tools + snapshot/ledger/state/cluster utilities | MCP surface stays at four tools |
 | `server.py` | FastMCP stdio server | registered by `opencode.json` |
 
 ## The bank (SQLite, five tables)
@@ -105,6 +105,6 @@ sources -> record_evidence (xN) -> pain_clusters (frequency >= 50)
         -> forge (agent) -> check_duplicate_idea
         -> score_candidate -> [duplicate screen -> gates -> path balance
            -> validator -> verdict] -> discoveries (+ graveyard on reject)
-        -> archive_rejection / rescore loops
-        -> bank_cli.py ledger --by phase -> closing report
+        -> archive_rejection / rescore / successor_of transforms
+        -> bank_cli.py state + ledger --by phase -> closing report
 ```

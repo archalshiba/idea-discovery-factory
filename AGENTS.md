@@ -26,7 +26,9 @@ founder artifact outside the tree.
   CI enforces the same suite on Python 3.10 and 3.12.
 - `bank/schema.sql` is the canonical schema; `discovery_bank/db.py` embeds a
   fallback copy, and `test_db.py` asserts they stay identical. Change both
-  together or the suite fails by design.
+  together or the suite fails by design. `init_schema` auto-migrates legacy
+  banks in place (currently: `discoveries.successor_of`) before the schema
+  script runs; the migration is idempotent and ledgered once.
 - Never commit `bank/discovery_bank.db` or any `*.db` file (gitignored).
 - The deterministic core (`scoring.py`, `diversity.py`, `validator.py`,
   `tools.py`) must contain no LLM calls, no network calls and no randomness.
@@ -38,9 +40,12 @@ founder artifact outside the tree.
 ## MCP surface
 
 Exactly four gate tools: `record_evidence`, `check_duplicate_idea`,
-`score_candidate`, `archive_rejection`. Snapshots and ledger reports are
-CLI utilities (`bank_cli.py`) on purpose. Do not widen the MCP surface
-without amending the constitution.
+`score_candidate`, `archive_rejection`. Snapshots, ledger reports, bank
+state and pain-cluster maintenance are CLI utilities (`bank_cli.py`) on
+purpose. Do not widen the MCP surface without amending the constitution.
+Adding optional parameters to an existing gate tool (for example
+`successor_of` and `scoring_rationale` on `score_candidate`) is not a
+widening; adding a fifth tool is.
 
 ## Runtime (Phase A: opencode CLI)
 
