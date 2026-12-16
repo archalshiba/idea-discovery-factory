@@ -37,7 +37,11 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     state = sub.add_parser(
-        "state", help="read-only state of the whole bank (never writes)"
+        "state",
+        help=(
+            "read-only view of the whole bank (no data writes; a first "
+            "call on a legacy bank may migrate its schema)"
+        ),
     )
     snap = sub.add_parser("snapshot", help="market snapshot archive")
     snap_sub = snap.add_subparsers(dest="action", required=True)
