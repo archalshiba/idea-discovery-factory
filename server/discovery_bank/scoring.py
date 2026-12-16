@@ -48,8 +48,9 @@ NEXT_ACTIONS = {
     ),
     VERDICT_TRANSFORM: (
         "Do not discard. Surgically replace only the failing dimension, keep "
-        "the core insight, submit the new variant via score_candidate, then "
-        "archive the parent with archive_rejection and salvaged_core."
+        "the core insight, submit the variant via score_candidate with "
+        "successor_of set to this row's id, then archive the parent with "
+        "archive_rejection and salvaged_core."
     ),
     VERDICT_REJECTED: (
         "Archiving is automatic. Write the autopsy lesson and move to the "

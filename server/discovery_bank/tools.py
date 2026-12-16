@@ -9,9 +9,10 @@ Design rules (Factory Constitution, docs/CONSTITUTION.md):
   callers reach them over MCP through server.py.
 
 The MCP surface is exactly four gate tools: record_evidence,
-check_duplicate_idea, score_candidate, archive_rejection. Market snapshots
-and ledger reports are archival/reporting utilities (record_market_snapshot,
-list_market_snapshots, ledger_report) exposed through bank_cli.py on
+check_duplicate_idea, score_candidate, archive_rejection. Market snapshots,
+bank state, ledger reports and pain-cluster maintenance are utilities
+(record_market_snapshot, list_market_snapshots, ledger_report, bank_state,
+delete_pain_cluster, retire_pain_cluster) exposed through bank_cli.py on
 purpose; promoting them to MCP tools requires a constitution amendment.
 """
 from __future__ import annotations
@@ -89,7 +90,7 @@ def record_evidence(
     frequency = max(1, int(frequency))
 
     row = conn.execute(
-        "SELECT id, frequency, severity, source_refs FROM pain_clusters "
+        "SELECT id, frequency, severity, status, source_refs FROM pain_clusters "
         "WHERE label = ?",
         (label,),
     ).fetchone()
@@ -105,6 +106,11 @@ def record_evidence(
         old_severity = severity
         refs = []
     else:
+        if row["status"] != "active":
+            raise ValueError(
+                f"pain cluster {row['id']} ({label!r}) is retired; record "
+                "this evidence under a fresh, accurately-labeled cluster"
+            )
         cluster_id = row["id"]
         old_frequency = row["frequency"]
         old_severity = row["severity"]
@@ -152,16 +158,15 @@ def record_evidence(
 # Gate tool 2: check_duplicate_idea
 # ---------------------------------------------------------------------------
 
-def check_duplicate_idea(conn, title, one_liner, morphological_vector):
-    """Screen a candidate against every non-rejected discovery.
+def _find_collisions(conn, title, one_liner, candidate_vector):
+    """All near-duplicate collisions between a candidate and the bank.
 
-    Flags text similarity >= 0.60 (Jaccard over word sets of title plus
-    one_liner) or >= 3 shared morphological fields.
+    A collision is text similarity >= 0.60 (Jaccard over word sets of
+    title plus one_liner) or >= 3 shared morphological fields with any
+    non-rejected discovery.
     """
-    candidate_vector = diversity.normalize_vector(morphological_vector)
     text = f"{title} {one_liner}"
-
-    best = None
+    collisions = []
     rows = conn.execute(
         "SELECT id, title, one_liner, morphological_vector, verdict "
         "FROM discoveries WHERE verdict <> 'rejected'"
@@ -180,24 +185,46 @@ def check_duplicate_idea(conn, title, one_liner, morphological_vector):
             for kind, hit in (("text", text_hit), ("morphological", morphological_hit))
             if hit
         ]
-        entry = {
-            "discovery_id": row["id"],
-            "title": row["title"],
-            "verdict": row["verdict"],
-            "similarity": round(similarity, 3),
-            "shared_fields": shared,
-            "kinds": kinds,
-        }
+        collisions.append(
+            {
+                "discovery_id": row["id"],
+                "title": row["title"],
+                "verdict": row["verdict"],
+                "similarity": round(similarity, 3),
+                "shared_fields": shared,
+                "kinds": kinds,
+            }
+        )
+    return collisions
+
+
+def _best_collision(collisions):
+    """The strongest collision by similarity, then by shared field count."""
+    best = None
+    for entry in collisions:
         if (
             best is None
             or entry["similarity"] > best["similarity"]
             or len(entry["shared_fields"]) > len(best["shared_fields"])
         ):
             best = entry
+    return best
 
+
+def check_duplicate_idea(conn, title, one_liner, morphological_vector):
+    """Screen a candidate against every non-rejected discovery.
+
+    Flags text similarity >= 0.60 (Jaccard over word sets of title plus
+    one_liner) or >= 3 shared morphological fields. Returns the strongest
+    collision plus the full collision list.
+    """
+    candidate_vector = diversity.normalize_vector(morphological_vector)
+    collisions = _find_collisions(conn, title, one_liner, candidate_vector)
+    best = _best_collision(collisions)
     return {
         "duplicate": best is not None,
         "collision": best,
+        "collisions": collisions,
         "text_similarity_limit": diversity.TEXT_SIMILARITY_LIMIT,
         "shared_fields_limit": diversity.NEAR_DUPLICATE_SHARED_FIELDS,
     }
@@ -222,15 +249,26 @@ def score_candidate(
     run_id="",
     agent="",
     rescore_discovery_id=0,
+    successor_of=0,
+    scoring_rationale="",
 ):
     """Run the full deterministic gate pipeline for one candidate.
 
     Pipeline: duplicate screen -> pain cluster lookup -> weighted total ->
     path balance -> independent validation -> verdict -> write.
 
-    rescore_discovery_id lets a pending row be re-scored in place (for
-    example after mining more evidence); it only unlocks when the duplicate
-    collision is exactly that pending row.
+    rescore_discovery_id updates a PENDING row in place (the
+    needs_evidence path): the target must exist, must be pending, and the
+    candidate must collide with no other discovery.
+
+    successor_of submits a surgical variant as a NEW, independent row
+    whose parent is the named discovery (the transform path). The variant
+    is exempt from the duplicate screen against its own parent only; any
+    other collision still blocks. The parent must be pending, or carry a
+    salvaged core in the graveyard.
+
+    scoring_rationale records the rubric anchors declared before scoring
+    (docs/scoring-rubric.md) and is written to the run ledger.
     """
     title = str(title or "").strip()
     one_liner = str(one_liner or "").strip()
@@ -244,42 +282,105 @@ def score_candidate(
     novelty_level = int(novelty_level)
     scoring.assert_scores(impact, feasibility, novelty_level)
 
+    rationale = str(scoring_rationale or "").strip()
+    rescore_id = int(rescore_discovery_id or 0)
+    successor_id = int(successor_of or 0)
+    if rescore_id and successor_id:
+        raise ValueError(
+            "rescore_discovery_id and successor_of are mutually exclusive: "
+            "rescore updates a pending row in place, successor_of inserts a "
+            "new variant row"
+        )
+
+    if rescore_id:
+        target = conn.execute(
+            "SELECT id, verdict FROM discoveries WHERE id = ?", (rescore_id,)
+        ).fetchone()
+        if target is None:
+            raise ValueError(
+                f"rescore target discovery {rescore_id} does not exist"
+            )
+        if target["verdict"] != "pending":
+            raise ValueError(
+                f"only pending rows can be rescored in place; discovery "
+                f"{rescore_id} is '{target['verdict']}' (use successor_of "
+                "for variants of a dead or banked idea)"
+            )
+
+    if successor_id:
+        parent = conn.execute(
+            "SELECT id, verdict FROM discoveries WHERE id = ?", (successor_id,)
+        ).fetchone()
+        if parent is None:
+            raise ValueError(
+                f"successor parent discovery {successor_id} does not exist"
+            )
+        if parent["verdict"] == "banked":
+            raise ValueError(
+                f"discovery {successor_id} is banked; a banked discovery "
+                "cannot have a successor - differentiate the candidate "
+                "instead"
+            )
+        if parent["verdict"] != "pending":
+            grave = conn.execute(
+                "SELECT salvaged_core FROM graveyard WHERE discovery_id = ?",
+                (successor_id,),
+            ).fetchone()
+            if grave is None or not str(grave["salvaged_core"] or "").strip():
+                raise ValueError(
+                    f"parent discovery {successor_id} has no salvaged core "
+                    "in the graveyard; successors of dead discoveries must "
+                    "trace to a salvaged core"
+                )
+
     candidate_vector = diversity.normalize_vector(morphological_vector)
 
-    duplicate = check_duplicate_idea(conn, title, one_liner, candidate_vector)
-    rescore = False
-    if duplicate["duplicate"]:
-        colliding_id = duplicate["collision"]["discovery_id"]
-        if (
-            rescore_discovery_id
-            and colliding_id == int(rescore_discovery_id)
-            and duplicate["collision"]["verdict"] == "pending"
-        ):
-            rescore = True
-        else:
-            _log(
-                conn,
-                run_id,
-                "duplicate_screen",
-                agent,
-                "score_candidate",
-                f"blocked: duplicates discovery {colliding_id}",
-                {"title": title},
+    collisions = _find_collisions(conn, title, one_liner, candidate_vector)
+    if rescore_id:
+        exempt = rescore_id
+    elif successor_id:
+        exempt = successor_id
+    else:
+        exempt = 0
+    others = [entry for entry in collisions if entry["discovery_id"] != exempt]
+    if others:
+        best = _best_collision(others)
+        _log(
+            conn,
+            run_id,
+            "duplicate_screen",
+            agent,
+            "score_candidate",
+            f"blocked: duplicates discovery {best['discovery_id']}",
+            {"title": title},
+        )
+        conn.commit()
+        next_action = (
+            "Merge with the colliding discovery or differentiate it. "
+            "If you are re-scoring that pending row, call again with "
+            "rescore_discovery_id set to its id."
+        )
+        if successor_id:
+            next_action += (
+                " Note: a successor (successor_of) is exempt from the "
+                "duplicate screen against its own parent only; this "
+                "collision is a different discovery."
             )
-            conn.commit()
-            return {
-                "discovery_id": colliding_id,
-                "verdict": "blocked_duplicate",
-                "duplicate": duplicate,
-                "next_action": (
-                    "Merge with the colliding discovery or differentiate it. "
-                    "If you are re-scoring that pending row, call again with "
-                    "rescore_discovery_id set to its id."
-                ),
-            }
+        return {
+            "discovery_id": best["discovery_id"],
+            "verdict": "blocked_duplicate",
+            "duplicate": {
+                "duplicate": True,
+                "collision": best,
+                "collisions": others,
+                "text_similarity_limit": diversity.TEXT_SIMILARITY_LIMIT,
+                "shared_fields_limit": diversity.NEAR_DUPLICATE_SHARED_FIELDS,
+            },
+            "next_action": next_action,
+        }
 
     cluster = conn.execute(
-        "SELECT id, frequency FROM pain_clusters WHERE label = ?",
+        "SELECT id, frequency, status FROM pain_clusters WHERE label = ?",
         (str(pain_label or "").strip(),),
     ).fetchone()
     if cluster is None:
@@ -287,12 +388,17 @@ def score_candidate(
             f"pain_label {pain_label!r} has no cluster; every candidate must "
             "trace back to a pain cluster created by record_evidence"
         )
+    if cluster["status"] != "active":
+        raise ValueError(
+            f"pain cluster {cluster['id']} ({pain_label!r}) is retired; "
+            "candidates must trace to active evidence"
+        )
     pain_cluster_id = cluster["id"]
     evidence_count = cluster["frequency"]
 
     total = scoring.compute_total(impact, feasibility, novelty_level)
 
-    if not rescore:
+    if not rescore_id:
         existing_paths = [
             row["discovery_path"]
             for row in conn.execute(
@@ -353,7 +459,7 @@ def score_candidate(
         stored_verdict,
         vector_json,
     )
-    if rescore:
+    if rescore_id:
         conn.execute(
             "UPDATE discoveries SET title = ?, one_liner = ?, discovery_path = ?, "
             "pain_cluster_id = ?, target_user = ?, mechanism = ?, "
@@ -361,17 +467,18 @@ def score_candidate(
             "total_score = ?, evidence_count = ?, verdict = ?, "
             "morphological_vector = ?, updated_at = datetime('now') "
             "WHERE id = ?",
-            payload + (int(rescore_discovery_id),),
+            payload + (rescore_id,),
         )
-        discovery_id = int(rescore_discovery_id)
+        discovery_id = rescore_id
     else:
         cursor = conn.execute(
             "INSERT INTO discoveries "
             "(title, one_liner, discovery_path, pain_cluster_id, target_user, "
             "mechanism, impact_score, feasibility_score, novelty_level, "
-            "total_score, evidence_count, verdict, morphological_vector) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            payload,
+            "total_score, evidence_count, verdict, morphological_vector, "
+            "successor_of) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            payload + (successor_id or None,),
         )
         discovery_id = cursor.lastrowid
 
@@ -388,15 +495,19 @@ def score_candidate(
             ),
         )
 
+    outcome = f"discovery {discovery_id} -> {decision} (total {total})"
+    if rationale:
+        outcome += f" | rubric: {rationale}"
     _log(
         conn,
         run_id,
         "score",
         agent,
         "score_candidate",
-        f"discovery {discovery_id} -> {decision} (total {total})",
+        outcome,
         {"title": title, "impact": impact, "feasibility": feasibility,
-         "novelty_level": novelty_level, "rescore": rescore},
+         "novelty_level": novelty_level, "rescore": bool(rescore_id),
+         "successor_of": successor_id or None},
     )
     conn.commit()
     return {
@@ -409,6 +520,8 @@ def score_candidate(
         "novelty_level": novelty_level,
         "evidence_count": evidence_count,
         "pain_cluster_id": pain_cluster_id,
+        "successor_of": successor_id or None,
+        "scoring_rationale": rationale or None,
         "failed_gates": scoring.failed_gates(total, novelty_level, evidence_count),
         "thresholds": {
             "total_floor": scoring.TOTAL_FLOOR,
@@ -438,7 +551,10 @@ def archive_rejection(
 
     With salvaged_core the original row is marked 'transformed' (it did not
     die, it evolved) and the salvage note is stored for the successor
-    candidate; without it the row is marked 'rejected'.
+    candidate; without it the row is marked 'rejected'. A successor is a
+    separate row (successor_of) and is never touched here. The returned
+    next_action is always terminal: it never asks the caller to forge or
+    resubmit anything.
     """
     discovery_id = int(discovery_id)
     row = conn.execute(
@@ -485,11 +601,26 @@ def archive_rejection(
         f"discovery {discovery_id} -> {new_verdict}",
         {"discovery_id": discovery_id, "reason": reason},
     )
+    successor = conn.execute(
+        "SELECT id, verdict FROM discoveries WHERE successor_of = ? "
+        "ORDER BY id LIMIT 1",
+        (discovery_id,),
+    ).fetchone()
     conn.commit()
-    if salvaged:
+    if salvaged and successor is not None:
         next_action = (
-            "Forge the successor candidate now: keep the salvaged core, "
-            "replace only the failing dimension, submit via score_candidate."
+            f"Transformation recorded: the successor is discovery "
+            f"{successor['id']} (verdict '{successor['verdict']}'), an "
+            "independent row that keeps its own verdict. Nothing further is "
+            "required on the parent. Close the run with "
+            "`python3 bank_cli.py ledger --by phase`."
+        )
+    elif salvaged:
+        next_action = (
+            f"Salvaged core recorded in the graveyard. If a successor is "
+            f"ever forged from it, submit it with successor_of = "
+            f"{discovery_id} in a future run; nothing is required now. "
+            "Close the run with `python3 bank_cli.py ledger --by phase`."
         )
     else:
         next_action = (
@@ -501,6 +632,7 @@ def archive_rejection(
         "verdict": new_verdict,
         "reason": reason,
         "salvaged_core": salvaged,
+        "successor_id": successor["id"] if successor else None,
         "next_action": next_action,
     }
 
@@ -580,4 +712,249 @@ def ledger_report(conn, group_by="run_id"):
     return {
         "group_by": group_by,
         "entries": [{key: row[key] for key in row.keys()} for row in rows],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Bank state and pain-cluster maintenance (CLI surface, read-only or guarded)
+# ---------------------------------------------------------------------------
+
+def bank_state(conn):
+    """Read-only state of the whole bank (never writes).
+
+    One JSON-serializable snapshot: discovery counts by verdict, the banked
+    list, successor lineages, graveyard summary with salvaged cores, pain
+    clusters (with an unreferenced flag that surfaces setup/scratch
+    residue), market snapshots, ledger totals and the path-balance view.
+    """
+    by_verdict = {
+        verdict: 0
+        for verdict in ("pending", "banked", "rejected", "transformed")
+    }
+    for row in conn.execute(
+        "SELECT verdict, COUNT(*) AS n FROM discoveries GROUP BY verdict"
+    ).fetchall():
+        by_verdict[row["verdict"]] = row["n"]
+
+    banked = [
+        {
+            "id": row["id"],
+            "title": row["title"],
+            "discovery_path": row["discovery_path"],
+            "total_score": row["total_score"],
+            "evidence_count": row["evidence_count"],
+            "successor_of": row["successor_of"],
+        }
+        for row in conn.execute(
+            "SELECT id, title, discovery_path, total_score, evidence_count, "
+            "successor_of FROM discoveries WHERE verdict = 'banked' ORDER BY id"
+        ).fetchall()
+    ]
+
+    lineages = [
+        {
+            "parent_id": row["successor_of"],
+            "successor_id": row["id"],
+            "successor_verdict": row["verdict"],
+        }
+        for row in conn.execute(
+            "SELECT id, successor_of, verdict FROM discoveries "
+            "WHERE successor_of IS NOT NULL ORDER BY id"
+        ).fetchall()
+    ]
+
+    grave_rows = conn.execute(
+        "SELECT discovery_id, reason, salvaged_core FROM graveyard ORDER BY id"
+    ).fetchall()
+    graveyard = {
+        "total": len(grave_rows),
+        "with_salvaged_core": [
+            {
+                "discovery_id": row["discovery_id"],
+                "salvaged_core": row["salvaged_core"],
+            }
+            for row in grave_rows
+            if str(row["salvaged_core"] or "").strip()
+        ],
+    }
+
+    clusters = []
+    for row in conn.execute(
+        "SELECT p.id, p.label, p.frequency, p.severity, p.status, "
+        "COUNT(d.id) AS linked_discoveries "
+        "FROM pain_clusters p LEFT JOIN discoveries d "
+        "ON d.pain_cluster_id = p.id "
+        "GROUP BY p.id ORDER BY p.id"
+    ).fetchall():
+        clusters.append(
+            {
+                "id": row["id"],
+                "label": row["label"],
+                "frequency": row["frequency"],
+                "severity": row["severity"],
+                "status": row["status"],
+                "evidence_gate": (
+                    "met"
+                    if row["frequency"] >= scoring.EVIDENCE_FLOOR
+                    else "below_floor"
+                ),
+                "linked_discoveries": row["linked_discoveries"],
+                "unreferenced": row["linked_discoveries"] == 0,
+            }
+        )
+    by_status = {}
+    for cluster in clusters:
+        by_status[cluster["status"]] = by_status.get(cluster["status"], 0) + 1
+
+    snapshot_count = conn.execute(
+        "SELECT COUNT(*) AS n FROM market_snapshots"
+    ).fetchone()["n"]
+    latest = conn.execute(
+        "SELECT id, topic, snapshot_date FROM market_snapshots "
+        "ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+
+    ledger_row = conn.execute(
+        "SELECT COUNT(*) AS entries, COUNT(DISTINCT run_id) AS runs, "
+        "SUM(tokens_in + tokens_out) AS tokens_total FROM run_ledger"
+    ).fetchone()
+
+    path_rows = conn.execute(
+        "SELECT discovery_path, COUNT(*) AS n FROM discoveries "
+        "WHERE verdict <> 'rejected' GROUP BY discovery_path ORDER BY n DESC"
+    ).fetchall()
+    bank_size = sum(row["n"] for row in path_rows)
+    paths = {
+        row["discovery_path"]: {
+            "count": row["n"],
+            "share": round(row["n"] / bank_size, 3) if bank_size else 0.0,
+        }
+        for row in path_rows
+    }
+
+    return {
+        "discoveries": {
+            "total": sum(by_verdict.values()),
+            "by_verdict": by_verdict,
+            "banked": banked,
+        },
+        "lineages": lineages,
+        "graveyard": graveyard,
+        "pain_clusters": {
+            "total": len(clusters),
+            "by_status": by_status,
+            "clusters": clusters,
+        },
+        "market_snapshots": {
+            "total": snapshot_count,
+            "latest": (
+                {key: latest[key] for key in latest.keys()} if latest else None
+            ),
+        },
+        "ledger": {
+            "entries": ledger_row["entries"],
+            "runs": ledger_row["runs"],
+            "tokens_total": ledger_row["tokens_total"] or 0,
+        },
+        "path_balance": {
+            "bank_size": bank_size,
+            "paths": paths,
+            "max_path_share": diversity.MAX_PATH_SHARE,
+            "cap_active": bank_size >= diversity.MIN_BANK_FOR_PATH_CAP,
+        },
+    }
+
+
+def _confirm_cluster_id(cluster_id, confirm) -> None:
+    """Refuse destructive cluster maintenance without a typed confirmation."""
+    if str(confirm).strip() != str(int(cluster_id)):
+        raise ValueError(
+            f"refusing to touch cluster {cluster_id}: pass --confirm "
+            f"{cluster_id} to acknowledge the change"
+        )
+
+
+def delete_pain_cluster(conn, cluster_id, confirm, run_id="", agent=""):
+    """Hard-delete an unreferenced pain cluster (setup/scratch residue).
+
+    Guards: the id must be re-typed in `confirm`, and no discovery row may
+    reference the cluster. The label and sighting count stay in the ledger
+    entry, so the deletion remains auditable after the row is gone.
+    """
+    cluster_id = int(cluster_id)
+    _confirm_cluster_id(cluster_id, confirm)
+    row = conn.execute(
+        "SELECT label, frequency FROM pain_clusters WHERE id = ?",
+        (cluster_id,),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"pain cluster {cluster_id} does not exist")
+    linked = conn.execute(
+        "SELECT COUNT(*) AS n FROM discoveries WHERE pain_cluster_id = ?",
+        (cluster_id,),
+    ).fetchone()["n"]
+    if linked:
+        raise ValueError(
+            f"pain cluster {cluster_id} ({row['label']!r}) backs {linked} "
+            "discovery row(s) and cannot be deleted; retire it instead if "
+            "it must leave the active pool"
+        )
+    conn.execute("DELETE FROM pain_clusters WHERE id = ?", (cluster_id,))
+    _log(
+        conn,
+        run_id,
+        "maintenance",
+        agent,
+        "delete_pain_cluster",
+        f"cluster {cluster_id} ({row['label']}) deleted; "
+        f"{row['frequency']} sightings removed",
+        {"cluster_id": cluster_id, "label": row["label"]},
+    )
+    conn.commit()
+    return {
+        "deleted": True,
+        "cluster_id": cluster_id,
+        "label": row["label"],
+        "sightings_removed": row["frequency"],
+    }
+
+
+def retire_pain_cluster(
+    conn, cluster_id, confirm, reason="", run_id="", agent=""
+):
+    """Retire a pain cluster: it stays in the bank but stops backing evidence.
+
+    Retired clusters refuse record_evidence and score_candidate and are
+    excluded from the active pool in bank state; the row itself and its
+    history are preserved.
+    """
+    cluster_id = int(cluster_id)
+    _confirm_cluster_id(cluster_id, confirm)
+    row = conn.execute(
+        "SELECT label, status FROM pain_clusters WHERE id = ?",
+        (cluster_id,),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"pain cluster {cluster_id} does not exist")
+    if row["status"] != "active":
+        raise ValueError(f"pain cluster {cluster_id} is already retired")
+    conn.execute(
+        "UPDATE pain_clusters SET status = 'retired' WHERE id = ?",
+        (cluster_id,),
+    )
+    _log(
+        conn,
+        run_id,
+        "maintenance",
+        agent,
+        "retire_pain_cluster",
+        f"cluster {cluster_id} ({row['label']}) retired"
+        + (f": {reason}" if reason else ""),
+        {"cluster_id": cluster_id, "reason": reason},
+    )
+    conn.commit()
+    return {
+        "retired": True,
+        "cluster_id": cluster_id,
+        "label": row["label"],
     }

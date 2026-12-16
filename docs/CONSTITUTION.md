@@ -35,7 +35,10 @@ below **N4** may be banked.
 
 The weighted total is fixed: **impact 40%, feasibility 35%, novelty 25%**,
 on a 0-100 scale. Banking requires **>= 80**. Weights change only by
-constitutional amendment with tests.
+constitutional amendment with tests. Score inputs are calibrated against
+the written rubric (`docs/scoring-rubric.md`): agents declare their
+evidence inputs and anchor bands before every scoring call, and the
+declaration is logged to the ledger via `scoring_rationale`.
 
 ## Article 6 - No duplicates
 
@@ -54,9 +57,14 @@ must explore a different path.
 
 A candidate that fails exactly one gate while its impact is **>= 70** does
 not die; it earns surgery. Replace only the failing dimension (novelty ->
-mechanism; total -> business_model), keep the audience and the core insight,
-submit the variant through `score_candidate`, and archive the parent with
-`archive_rejection` plus `salvaged_core`.
+mechanism; total -> business_model), keep the audience and the core
+insight, and submit the variant through `score_candidate` with
+`successor_of` set to the parent's id: the successor is a new, independent
+row whose duplicate exemption covers only its own parent. Then archive
+the parent with `archive_rejection` plus `salvaged_core`. Parent and
+successor never share a row - archiving the parent can never destroy the
+successor. Successors of already-dead discoveries must trace to a salvaged
+core in the graveyard.
 
 ## Article 9 - Independent validation
 

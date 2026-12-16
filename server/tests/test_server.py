@@ -31,3 +31,12 @@ def test_every_gate_tool_documents_its_contract():
         assert by_name[name].description and by_name[name].description.strip(), (
             f"{name} must carry a docstring describing its gate contract"
         )
+
+
+def test_score_candidate_surface_carries_successor_and_rationale():
+    listed = asyncio.run(bank_server.mcp.list_tools())
+    by_name = {tool.name: tool for tool in listed}
+    properties = by_name["score_candidate"].inputSchema["properties"]
+    assert "rescore_discovery_id" in properties
+    assert "successor_of" in properties
+    assert "scoring_rationale" in properties
