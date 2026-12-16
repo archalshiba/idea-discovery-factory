@@ -15,8 +15,8 @@ reports in other languages are delivered in chat and never committed here.
 - **Founder files:** reports, decks and analyses delivered in chat, living
   outside this repository.
 
-If a task produces both, build the repository artifact first, then write
-the founder artifact outside the tree.
+If a task produces both, build the repository artifact first, then write the
+founder artifact outside the tree.
 
 ## Working on the code
 
@@ -45,9 +45,10 @@ without amending the constitution.
 ## Runtime (Phase A: opencode CLI)
 
 `opencode.json` registers the local MCP server via `python3 bank_server.py`
-from the repository root. The only runtime dependency is `mcp`
-(`pip install mcp`). Other runtimes are Phase C work; do not add their
-config files yet.
+from the repository root. The only runtime dependency is `mcp` v1
+(`pip install "mcp<2"`). The pin is deliberate: mcp 2.x renamed `FastMCP`
+to `MCPServer` and breaks this server. Other runtimes are Phase C work; do
+not add their config files yet.
 
 ## Commit style
 

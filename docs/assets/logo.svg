@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="Idea Discovery Factory logo">
+  <defs>
+    <linearGradient id="idf-hex" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5B4FE0"/>
+      <stop offset="1" stop-color="#392FAE"/>
+    </linearGradient>
+  </defs>
+
+  <!-- The six doors -->
+  <path d="M120 16 L210 68 L210 172 L120 224 L30 172 L30 68 Z" fill="url(#idf-hex)"/>
+  <path d="M120 34 L194 77 L194 163 L120 206 L46 163 L46 77 Z" fill="none" stroke="#B9AFF5" stroke-width="3" opacity="0.4"/>
+
+  <!-- The discovery: one idea that made it through -->
+  <circle cx="120" cy="101" r="38" fill="#FFD25E"/>
+  <circle cx="106" cy="87" r="10" fill="#FFFFFF" opacity="0.25"/>
+
+  <!-- The verdict -->
+  <path d="M104 101 L116 113 L140 87" fill="none" stroke="#312A96" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- The production line -->
+  <path d="M107 133 L133 133 L139 150 L101 150 Z" fill="#FFD25E"/>
+  <rect x="100" y="153" width="40" height="10" rx="5" fill="#FFD25E"/>
+  <rect x="104" y="167" width="32" height="9" rx="4.5" fill="#FFD25E"/>
+</svg>

@@ -1,11 +1,20 @@
-# Idea Discovery Factory
+<p align="center">
+  <img src="docs/assets/logo.svg" width="170" alt="Idea Discovery Factory logo" />
+</p>
 
-[![CI](https://github.com/archalshiba/idea-discovery-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/archalshiba/idea-discovery-factory/actions/workflows/ci.yml)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![MCP](https://img.shields.io/badge/tools-MCP-6E56CF)](https://modelcontextprotocol.io/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+<h1 align="center">Idea Discovery Factory</h1>
 
-> **I turn scattered, quantified human pain into one banked product idea per run — or an honest autopsy of why nothing deserved to survive.**
+<p align="center">
+  <strong>I turn scattered, quantified human pain into one banked product idea per run —<br />
+  or an honest autopsy of why nothing deserved to survive.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/archalshiba/idea-discovery-factory/actions/workflows/ci.yml"><img src="https://github.com/archalshiba/idea-discovery-factory/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.10+" /></a>
+  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/tools-MCP-6E56CF" alt="MCP" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT" /></a>
+</p>
 
 ## Hello, I'm the Factory
 
@@ -137,7 +146,7 @@ You need Python 3.10+ and the [opencode CLI](https://opencode.ai)
 ```bash
 git clone https://github.com/archalshiba/idea-discovery-factory.git
 cd idea-discovery-factory
-pip install mcp        # my single runtime dependency
+pip install "mcp<2"    # my single runtime dependency (v1 line; v2 is on my roadmap)
 opencode               # my MCP server self-registers via opencode.json
 ```
 
