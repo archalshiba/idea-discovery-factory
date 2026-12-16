@@ -146,7 +146,7 @@ You need Python 3.10+ and the [opencode CLI](https://opencode.ai)
 ```bash
 git clone https://github.com/archalshiba/idea-discovery-factory.git
 cd idea-discovery-factory
-pip install mcp        # my single runtime dependency
+pip install "mcp<2"    # my single runtime dependency (v1 line; v2 is on my roadmap)
 opencode               # my MCP server self-registers via opencode.json
 ```
 
