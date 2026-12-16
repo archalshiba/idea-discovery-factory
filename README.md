@@ -43,7 +43,7 @@ Ask any chatbot for startup ideas and you'll get ten generic ones in ten
 seconds. They all share three failures:
 
 1. **No evidence.** The pain was never counted; it just sounded clever.
-2. **No memory.** Ask again tomorrow, get near-dopies of the same list.
+2. **No memory.** Ask again tomorrow, get near-copies of the same list.
 3. **No standards.** The model "scores" ideas by vibe, and nothing stops a
    duplicate or a cliché from winning.
 
