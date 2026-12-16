@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS discoveries (
     evidence_count INTEGER NOT NULL DEFAULT 0,
     verdict TEXT NOT NULL CHECK (verdict IN ('pending', 'banked', 'rejected', 'transformed')),
     morphological_vector TEXT NOT NULL,
+    successor_of INTEGER REFERENCES discoveries (id),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -90,6 +91,7 @@ CREATE TABLE IF NOT EXISTS run_ledger (
 
 CREATE INDEX IF NOT EXISTS idx_discoveries_path ON discoveries (discovery_path);
 CREATE INDEX IF NOT EXISTS idx_discoveries_verdict ON discoveries (verdict);
+CREATE INDEX IF NOT EXISTS idx_discoveries_successor ON discoveries (successor_of);
 CREATE INDEX IF NOT EXISTS idx_run_ledger_run ON run_ledger (run_id);
 """
 
@@ -110,9 +112,40 @@ def connect(path) -> sqlite3.Connection:
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
-    """Create all five tables if they do not exist yet (idempotent)."""
+    """Create all five tables, then migrate legacy banks in place.
+
+    Fresh banks get the current schema directly. Banks created by an older
+    version (for example before ``discoveries.successor_of`` existed) are
+    migrated with ALTER TABLE before the schema script runs, so indexes on
+    the new column can be created in the same pass. The migration is
+    idempotent and is logged to ``run_ledger`` once, the first time it
+    fires.
+    """
+    applied = _migrate(conn)
     conn.executescript(load_schema())
+    if applied:
+        conn.execute(
+            "INSERT INTO run_ledger "
+            "(run_id, phase, agent, tool, tokens_in, tokens_out, outcome) "
+            "VALUES ('system', 'maintenance', 'bank', 'init_schema', 0, 0, ?)",
+            ("migrated: " + ", ".join(applied),),
+        )
     conn.commit()
+
+
+def _migrate(conn: sqlite3.Connection) -> list:
+    """Idempotent in-place migrations for banks from older versions."""
+    applied = []
+    columns = [
+        row["name"] for row in conn.execute("PRAGMA table_info(discoveries)")
+    ]
+    if columns and "successor_of" not in columns:
+        conn.execute(
+            "ALTER TABLE discoveries ADD COLUMN successor_of INTEGER "
+            "REFERENCES discoveries (id)"
+        )
+        applied.append("discoveries.successor_of")
+    return applied
 
 
 def default_bank_path() -> Path:

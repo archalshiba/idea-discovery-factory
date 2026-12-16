@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS discoveries (
     evidence_count INTEGER NOT NULL DEFAULT 0,
     verdict TEXT NOT NULL CHECK (verdict IN ('pending', 'banked', 'rejected', 'transformed')),
     morphological_vector TEXT NOT NULL,
+    successor_of INTEGER REFERENCES discoveries (id),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -66,4 +67,5 @@ CREATE TABLE IF NOT EXISTS run_ledger (
 
 CREATE INDEX IF NOT EXISTS idx_discoveries_path ON discoveries (discovery_path);
 CREATE INDEX IF NOT EXISTS idx_discoveries_verdict ON discoveries (verdict);
+CREATE INDEX IF NOT EXISTS idx_discoveries_successor ON discoveries (successor_of);
 CREATE INDEX IF NOT EXISTS idx_run_ledger_run ON run_ledger (run_id);

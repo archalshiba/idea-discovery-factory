@@ -90,6 +90,8 @@ def score_candidate(
     run_id: str = "",
     agent: str = "",
     rescore_discovery_id: int = 0,
+    successor_of: int = 0,
+    scoring_rationale: str = "",
 ) -> str:
     """Tool 3 of 4 - run the full deterministic gate pipeline.
 
@@ -99,6 +101,13 @@ def score_candidate(
     >= 80/100 (impact 40%, feasibility 35%, novelty 25%). Returns one of:
     banked, needs_evidence, transform, rejected, blocked_duplicate,
     blocked_path_balance - each with a required next_action.
+
+    rescore_discovery_id updates a PENDING row in place (the
+    needs_evidence path). successor_of submits a surgical variant as a NEW
+    independent row whose duplicate-screen exemption covers only its own
+    parent (the transform path). scoring_rationale carries the rubric
+    anchors declared before scoring (docs/scoring-rubric.md) and is logged
+    to the run ledger.
     """
     with _bank() as conn:
         return _dump(
@@ -106,6 +115,7 @@ def score_candidate(
                 conn, title, one_liner, discovery_path, pain_label, target_user,
                 mechanism, impact, feasibility, novelty_level,
                 morphological_vector, run_id, agent, rescore_discovery_id,
+                successor_of, scoring_rationale,
             )
         )
 

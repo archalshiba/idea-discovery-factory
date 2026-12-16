@@ -9,4 +9,4 @@ Package layout:
 - server.py    MCP stdio server exposing the four gate tools
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
