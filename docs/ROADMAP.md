@@ -10,6 +10,9 @@ features.
 - FastMCP stdio server with exactly four gate tools, registered via
   `opencode.json`
 - `SKILL.md` run protocol, `AGENTS.md` contribution rules, full docs
+- Dependency policy: `mcp` pinned to `>=1.2.0,<2` (mcp 2.x renamed
+  `FastMCP` to `MCPServer`); migrating to the 2.x SDK is queued behind
+  runtime compatibility checks
 
 ## Phase B - GitHub and agent-driven updates
 
